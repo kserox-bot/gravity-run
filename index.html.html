@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>GRAVITY RUN — Prototype 0.1</title>
+<style>
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#151a22;color:#eaf5ff;font-family:-apple-system,Arial,sans-serif}
+#wrap{position:fixed;inset:0;touch-action:none}
+#game{display:block;width:100%;height:100%;touch-action:none}
+header{position:fixed;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top,0px) + 6px) calc(env(safe-area-inset-right,0px) + 14px) 0 calc(env(safe-area-inset-left,0px) + 14px);display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#bcd2ef;pointer-events:none}
+#hud{display:flex;gap:14px;font-variant-numeric:tabular-nums}
+#restart{pointer-events:auto}
+button{font:800 13px -apple-system,Arial,sans-serif;color:#effcff;background:#252d38aa;border:1px solid #8fa6b266;border-radius:16px;touch-action:none;min-width:44px;min-height:40px}
+button:active{background:#46566a}
+#touch{display:none;position:fixed;bottom:0;left:0;right:0;padding:0 calc(env(safe-area-inset-right,0px) + 14px) calc(env(safe-area-inset-bottom,0px) + 10px) calc(env(safe-area-inset-left,0px) + 14px);justify-content:space-between;align-items:flex-end;pointer-events:none}
+.touchbtn{pointer-events:auto;width:64px;height:64px}
+#left{display:flex;gap:12px}
+#right{display:grid;grid-template-columns:64px 72px;gap:10px;align-items:end}
+#right [data-key=Space]{width:72px;height:72px}
+@media (pointer:coarse){#touch{display:flex}}
+#overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+#message{display:none;pointer-events:auto;text-align:center;background:#0b1425f2;border:1px solid #6d8290;border-radius:12px;padding:20px 32px}
+#message h2{margin:0 0 8px;color:#a9c0ca}
+#message button{padding:0 24px}
+#rotate{display:none;position:fixed;inset:0;background:#151a22;align-items:center;justify-content:center;text-align:center;padding:30px;font-size:20px;z-index:9}
+@media (orientation:portrait) and (pointer:coarse){#rotate{display:flex}}
+.screen{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:#151a22;z-index:7;padding:12px env(safe-area-inset-right,0px) 12px env(safe-area-inset-left,0px)}
+.screen h1{margin:0 0 16px;font-size:24px;color:#a9c0ca}
+#load{display:flex;z-index:8}
+#bar{width:220px;height:6px;background:#2a313d;border-radius:3px;overflow:hidden}
+#bar i{display:block;height:100%;background:#8fb5bd;animation:fill 1.6s ease-in-out forwards}
+@keyframes fill{from{width:0}to{width:100%}}
+#list{display:grid;grid-template-columns:repeat(4,minmax(0,150px));gap:10px;width:92%;justify-content:center}
+#list button{min-height:64px;padding:6px}
+#list small{display:block;font-weight:400;opacity:.6;margin-top:4px}
+#wrap::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,#151a22,#151a2200 8%,#151a2200 92%,#151a22),linear-gradient(180deg,#151a22,#151a2200 14%)}
+</style>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+</head>
+<body>
+<div id="wrap"><canvas id="game"></canvas></div>
+<header><div id="hud"><span>Время <b id="time">0.00</b></span><span>Уровень <b id="level">1 / 5</b></span><span>Рекорд <b id="best">—</b></span></div><button id="menuBtn" aria-label="Меню" style="pointer-events:auto;margin-left:auto;margin-right:10px">☰</button><button id="restart" aria-label="Рестарт">↻</button></header>
+<div id="touch">
+<div id="left"><button class="touchbtn" data-key="ArrowLeft">◀</button><button class="touchbtn" data-key="ArrowRight">▶</button></div>
+<div id="right"><button class="touchbtn" data-key="KeyW" id="grav">ГРАВ ↓</button><button class="touchbtn" id="hookBtn">КРЮК</button><button class="touchbtn" data-key="ShiftLeft">РЫВОК</button><button class="touchbtn" data-key="Space">ПРЫЖОК</button></div>
+</div>
+<div id="overlay"><div id="message"><h2>Уровень пройден!</h2><p id="result"></p><button id="next">Дальше</button></div></div>
+<div id="menu" class="screen"><h1>Выбери уровень</h1><div id="list"></div></div>
+<div id="load" class="screen"><h1>GRAVITY RUN</h1><div id="bar"><i></i></div><p>Загрузка…</p></div>
+<div id="rotate">Поверни iPhone горизонтально</div>
+<script>
+(() => {
+const canvas = document.getElementById('game'), ctx = canvas.getContext('2d');
+const timeEl = document.getElementById('time'), levelEl = document.getElementById('level'), bestEl = document.getElementById('best');
+const message = document.getElementById('message'), resultEl = document.getElementById('result');
+let camY=105, scale=1, W=0,H=0, camera=0, last=0, elapsed=0, levelStart=0, completed=false, levelIndex=0;
+const keys = {};
+let mouse={x:0,y:0,down:false};
+const gravity=0.52, maxSpeed=7;
+const levels = [
+ {name:"Разминка", width:1900, spawn:[80,400], goal:1780,
+  platforms:[[0,470,420,70],[520,430,210,25],[820,365,180,25],[1080,430,220,25],[1400,470,500,70]],
+  spikes:[[430,450,75,20],[740,410,70,20],[1010,345,70,20],[1310,450,80,20]], anchors:[[350,250],[650,180],[980,170],[1260,240]]},
+ {name:"Разрыв", width:2200, spawn:[70,390], goal:2070,
+  platforms:[[0,470,260,70],[380,420,180,25],[700,340,170,25],[1010,420,170,25],[1330,350,180,25],[1640,450,560,70]],
+  spikes:[[270,450,100,20],[570,400,120,20],[890,320,120,20],[1190,400,120,20],[1520,330,100,20]], anchors:[[210,220],[500,190],[820,140],[1140,190],[1460,160]]},
+ {name:"Потолочный маршрут", width:2200, spawn:[70,390], goal:2070,
+  platforms:[[0,470,260,70],[420,440,180,25],[760,440,170,25],[1100,440,180,25],[1450,470,750,70],[280,80,1320,22]],
+  spikes:[[270,450,120,20],[610,420,130,20],[950,420,130,20],[1290,420,130,20]], anchors:[[360,170],[700,160],[1040,160],[1390,170]]},
+ {name:"Лабиринт", width:2450, spawn:[70,390], goal:2320,
+  platforms:[[0,470,300,70],[390,390,150,25],[650,300,150,25],[920,390,150,25],[1190,300,150,25],[1460,390,150,25],[1740,470,710,70]],
+  spikes:[[310,450,75,20],[550,370,90,20],[810,280,90,20],[1080,370,90,20],[1350,280,90,20],[1620,370,90,20]], anchors:[[250,180],[510,140],[780,100],[1050,140],[1320,100],[1590,180]]},
+ {name:"Финальный импульс", width:2700, spawn:[70,390], goal:2570,
+  platforms:[[0,470,250,70],[360,420,140,25],[650,340,140,25],[940,250,140,25],[1230,340,140,25],[1520,420,140,25],[1840,470,860,70]],
+  spikes:[[260,450,90,20],[510,400,130,20],[800,320,130,20],[1090,230,130,20],[1380,320,130,20],[1670,400,130,20]], anchors:[[210,190],[500,150],[790,100],[1080,80],[1370,130],[1660,190]]}
+];
+let player, rope=null, dashCooldown=0, jumpLock=false, best=0;
+const zones=[[[830,110],[1140,110]],[[710,110],[1030,110]],[[440,130],[1465,120]],[[660,110],[940,110]],[[950,110],[1240,110]]];
+[[800,40,500],[700,40,480],null,[650,30,450],[940,30,450]].forEach((c,i)=>{if(c)levels[i].platforms.push([c[0],c[1],c[2],22]);});
+let parts=[], trail=[], coyote=0, buffer=0, dashT=0;
+const inZone=()=>zones[levelIndex].some(z=>player.x+player.w/2>z[0]&&player.x+player.w/2<z[0]+z[1]);
+function burst(x,y,color,n){for(let i=0;i<n;i++)parts.push({x,y,vx:(Math.random()-.5)*6,vy:(Math.random()-.5)*6,t:1,color});}
+levels.push(
+ {name:"Лестница",width:2300,spawn:[70,390],goal:2170,platforms:[[0,470,300,70],[400,400,150,25],[650,330,150,25],[900,260,150,25],[1200,330,150,25],[1450,400,150,25],[1700,470,600,70]],spikes:[[560,450,80,20],[1060,380,100,20],[1610,450,80,20]],anchors:[[520,200],[780,140],[1100,110],[1400,180]]},
+ {name:"Вверх ногами",width:2200,spawn:[70,390],goal:2070,platforms:[[0,470,450,70],[340,40,1280,22],[750,470,300,70],[1450,470,750,70]],spikes:[[700,62,60,20],[1100,62,60,20],[870,450,70,20],[1750,450,70,20]],anchors:[[600,250],[1250,250]]},
+ {name:"Паутина",width:2400,spawn:[70,390],goal:2270,platforms:[[0,470,260,70],[620,440,130,25],[1100,420,130,25],[1580,440,130,25],[2000,470,400,70]],spikes:[[390,500,100,20],[870,500,100,20],[1350,500,100,20]],anchors:[[440,220],[920,210],[1400,210],[1860,230]]});
+zones.push([],[[340,110],[1500,110]],[]);
+let paused=true;
+const bests={};
+try{Object.assign(bests,JSON.parse(localStorage.getItem('gr_bests')||'{}'));}catch(_){}
+const $=id=>document.getElementById(id);
+function showBest(){bestEl.textContent=bests[levelIndex]?bests[levelIndex].toFixed(2)+'s':'—';}
+function play(i){levelIndex=i;paused=false;$('menu').style.display='none';reset();showBest();}
+function menu(){paused=true;for(const k in keys)keys[k]=false;rope=null;message.style.display='none';
+ $('list').innerHTML='';levels.forEach((l,i)=>{const b=document.createElement('button');b.innerHTML=`${i+1}. ${l.name}<small>${bests[i]?bests[i].toFixed(2)+' с':'не пройден'}</small>`;b.onclick=()=>play(i);$('list').append(b);});
+ $('menu').style.display='flex';}
+function resize(){const r=canvas.getBoundingClientRect(); scale=r.height/430; H=430; W=r.width/scale; canvas.width=Math.floor(r.width*devicePixelRatio);canvas.height=Math.floor(r.height*devicePixelRatio);ctx.setTransform(devicePixelRatio*scale,0,0,devicePixelRatio*scale,0,0);}
+window.addEventListener('resize',resize); resize();
+function current(){return levels[levelIndex];}
+function reset(){
+ const l=current(); player={x:l.spawn[0],y:l.spawn[1],vx:0,vy:0,w:25,h:32,ground:false,grav:1,face:1};
+ rope=null; trail=[]; dashCooldown=0; completed=false; message.style.display='none'; levelStart=elapsed; camera=0;
+}
+function nextLevel(){if(levelIndex+1>=levels.length){menu();return;} levelIndex++; reset(); showBest(); levelEl.textContent=`${levelIndex+1} / ${levels.length}`;}
+function rects(){return current().platforms;}
+function circleRect(cx,cy,r, a){const x=Math.max(a[0],Math.min(cx,a[0]+a[2])),y=Math.max(a[1],Math.min(cy,a[1]+a[3]));return (cx-x)**2+(cy-y)**2<r*r;}
+function collide(){
+ const p=player; p.ground=false;
+ for(const a of rects()){
+  if(p.x+p.w>a[0]&&p.x<a[0]+a[2]&&p.y+p.h>a[1]&&p.y<a[1]+a[3]){
+   const ox=Math.min(p.x+p.w-a[0],a[0]+a[2]-p.x), oy=Math.min(p.y+p.h-a[1],a[1]+a[3]-p.y);
+   if(oy<ox){
+    if(p.grav===1 && p.vy>=0 && p.y+p.h-p.vy<=a[1]+8){p.y=a[1]-p.h;p.vy=0;p.ground=true;}
+    else if(p.grav===-1 && p.vy<=0 && p.y-p.vy>=a[1]+a[3]-8){p.y=a[1]+a[3];p.vy=0;p.ground=true;}
+    else if(p.y+p.h/2<a[1]+a[3]/2){p.y=a[1]-p.h;p.vy=0;} else {p.y=a[1]+a[3];p.vy=0;}
+   } else {if(p.x+p.w/2<a[0]+a[2]/2)p.x=a[0]-p.w;else p.x=a[0]+a[2];p.vx=0;}
+  }
+ }
+}
+function die(){const x=player.x+12,y=player.y+16;reset();burst(x,y,'#b8737c',30);}
+function update(dt){
+ if(completed)return;
+ const p=player,l=current(), step=Math.min(dt/16.67,2);
+ const dir=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);
+ if(dir){p.face=dir;p.vx+=dir*(p.ground?1.1:.75)*(p.vx*dir<0?1.8:1)*step;}
+ else p.vx*=Math.pow(p.ground?.72:.95,step);
+ dashT=Math.max(0,dashT-step);
+ if(!dashT)p.vx=Math.max(-maxSpeed,Math.min(maxSpeed,p.vx));
+ coyote=p.ground?7:Math.max(0,coyote-step);
+ if(keys.Space&&!jumpLock){buffer=8;jumpLock=true;}
+ if(!keys.Space){jumpLock=false;if(p.vy*p.grav<-4)p.vy=-4*p.grav;}
+ if(buffer>0&&coyote>0){p.vy=-p.grav*11;p.ground=false;buffer=coyote=0;}
+ buffer=Math.max(0,buffer-step);
+ if(keys.KeyW||keys.ArrowUp){if(!p._gravHeld){if(inZone()){p.grav*=-1;p.ground=false;burst(p.x+12,p.y+16,'#a5a0bd',18);}p._gravHeld=true;}}else p._gravHeld=false;
+ if(keys.ShiftLeft||keys.ShiftRight){if(!p._dashHeld&&dashCooldown<=0){p.vx=p.face*13;dashT=10;p.vy*=0.35;dashCooldown=42;p._dashHeld=true;}}else p._dashHeld=false;
+ dashCooldown=Math.max(0,dashCooldown-step);
+ p.vy+=gravity*p.grav*step;p.vy=Math.max(-13,Math.min(13,p.vy));
+ if(rope){
+  const dx=p.x+p.w/2-rope.x,dy=p.y+p.h/2-rope.y,dist=Math.hypot(dx,dy);
+  if(dist>rope.len){const nx=dx/dist,ny=dy/dist;p.x-=nx*(dist-rope.len);p.y-=ny*(dist-rope.len);const outward=p.vx*nx+p.vy*ny;if(outward>0){p.vx-=outward*nx;p.vy-=outward*ny;}}
+ }
+ const was=p.ground,fall=Math.abs(p.vy);p.x+=p.vx*step;p.y+=p.vy*step;collide();if(!was&&p.ground&&fall>4)burst(p.x+12,p.grav===1?p.y+p.h:p.y,'#8fdcff',8);trail.push([p.x,p.y]);if(trail.length>9)trail.shift();parts.forEach(q=>{q.x+=q.vx*step;q.y+=q.vy*step;q.t-=.04*step;});parts=parts.filter(q=>q.t>0);
+ for(const s of l.spikes) if(circleRect(p.x+p.w/2,p.y+p.h/2,13,s)){die();return;}
+ if(p.y>750||p.y<-350){die();return;}
+ if(p.x+p.w>=l.goal){completed=true;const t=elapsed-levelStart;resultEl.textContent=`Время: ${t.toFixed(2)} сек.`;if(!bests[levelIndex]||t<bests[levelIndex]){bests[levelIndex]=t;try{localStorage.setItem('gr_bests',JSON.stringify(bests));}catch(_){}showBest();}message.style.display='block';}
+ const target=Math.max(0,Math.min(l.width-W,p.x-W*(p.face>0?.35:.55)));camera+=(target-camera)*Math.min(1,.1*step);camY+=(Math.max(-10,Math.min(105,p.y+16-H*.55))-camY)*Math.min(1,.12*step);
+}
+function draw(){
+ const l=current(),p=player,now=elapsed;
+ const bg=ctx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#151a22');bg.addColorStop(.65,'#202833');bg.addColorStop(1,'#2d3440');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+ for(let i=0;i<70;i++){const x=((i*137-camera*.08)%(W+40)+W+40)%(W+40);ctx.globalAlpha=.35+.35*Math.sin(now*2+i);ctx.fillStyle='#dff6ff';ctx.fillRect(x,(i*71)%330,2,2);}
+ ctx.globalAlpha=1;
+ [[.2,'#1d242e',250,90],[.45,'#252d39',330,66]].forEach(([k,c,top,w])=>{const off=camera*k;for(let i=Math.floor(off/w);i*w<off+W;i++){const x=i*w-off,y=top-90+(Math.abs(i*53)%90);ctx.fillStyle=c;ctx.fillRect(x,y,w-8,H-y);ctx.fillStyle='#c9b98a22';for(let j=0;j<4;j++)if((i+j)%3)ctx.fillRect(x+10+(j%2)*24,y+14+j*22,6,9);}});
+ ctx.save();ctx.translate(-camera,-camY);
+ for(const [x,w] of zones[levelIndex]){const on=p.x+12>x&&p.x+12<x+w;ctx.fillStyle=on?'#8b86a844':'#8b86a81f';ctx.fillRect(x,-400,w,1200);ctx.fillStyle='#a5a0bd';ctx.fillRect(x,-400,2,1200);ctx.fillRect(x+w-2,-400,2,1200);ctx.font='22px Arial';for(let i=0;i<9;i++){const y=600-((now*40+i*64)%600);ctx.fillText(i%2?'▲':'▼',x+14+(i*37)%(w-40),y);}}
+ for(const a of l.platforms){const [x,y,w]=a,h=y>=470?700-y:a[3];const g=ctx.createLinearGradient(0,y,0,y+h);g.addColorStop(0,'#4a5566');g.addColorStop(1,'#2a313d');ctx.fillStyle=g;ctx.fillRect(x,y,w,h);ctx.fillStyle='#8fa6b2';ctx.fillRect(x,y,w,3);ctx.fillRect(x,y+h-2,w,2);ctx.strokeStyle='#222833';for(let i=x+40;i<x+w;i+=40){ctx.beginPath();ctx.moveTo(i,y+4);ctx.lineTo(i,y+h-3);ctx.stroke();}ctx.fillStyle='#6d7989';for(let i=x+8;i<x+w;i+=40)ctx.fillRect(i,y+8,3,3);}
+ for(const [x,y,w] of l.platforms)if(y>=470){for(let r=0;r<6;r++){ctx.fillStyle='#1e242e';for(let i=x+(r%2)*22;i<x+w-36;i+=44)ctx.fillRect(i+2,y+18+r*24,38,18);}for(let i=x+30;i<x+w-20;i+=110){ctx.fillStyle=(i%220<110)?'#8fb5bd':'#a5a0bd';ctx.globalAlpha=.45+.2*Math.sin(now*2+i);ctx.beginPath();ctx.moveTo(i,y+34);ctx.lineTo(i+7,y+48);ctx.lineTo(i,y+62);ctx.lineTo(i-7,y+48);ctx.fill();}ctx.globalAlpha=1;}
+ ctx.shadowColor='#b8737c';ctx.shadowBlur=0;ctx.fillStyle='#b8737c';
+ for(const s of l.spikes){const n=Math.max(1,Math.floor(s[2]/18)),d=s[2]/n;for(let i=0;i<n;i++){const x=s[0]+i*d;ctx.beginPath();const b=s[1]<200?s[1]:s[1]+s[3],t=s[1]<200?s[1]+s[3]:s[1];ctx.moveTo(x,b);ctx.lineTo(x+d/2,t);ctx.lineTo(x+d,b);ctx.fill();}}
+ ctx.shadowColor='#c9b579';
+ for(const [x,y] of l.anchors){ctx.fillStyle='#c9b579';ctx.beginPath();ctx.arc(x,y,6,0,7);ctx.fill();ctx.strokeStyle='#c9b57988';ctx.beginPath();ctx.arc(x,y,11+2*Math.sin(now*4+x),0,7);ctx.stroke();}
+ for(let i=0;i<14;i++)for(let j=0;j<2;j++){ctx.fillStyle=(i+j)%2?'#fff':'#85ab93';ctx.fillRect(l.goal+j*10,330+i*10,10,10);}
+ ctx.fillStyle='#85ab93';ctx.font='bold 14px Arial';ctx.fillText('ФИНИШ',l.goal-18,315);
+ if(rope){ctx.strokeStyle='#c9b579';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(p.x+12,p.y+16);ctx.lineTo(rope.x,rope.y);ctx.stroke();ctx.lineWidth=1;}
+ ctx.shadowBlur=0;
+ trail.forEach(([x,y],i)=>{ctx.globalAlpha=i/40;ctx.fillStyle='#8fb5bd';ctx.fillRect(x,y,p.w,p.h);});ctx.globalAlpha=1;
+ ctx.save();ctx.translate(p.x+p.w/2,p.y+p.h/2);ctx.scale(p.face,p.grav);
+ const run=p.ground&&Math.abs(p.vx)>.5?Math.sin(now*22)*4:0;
+ const dot=(x,y,r,c)=>{ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();};
+ const tri=(a,b,c,d,e,f,col)=>{ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,d);ctx.lineTo(e,f);ctx.fill();};
+ ctx.lineCap='round';ctx.strokeStyle='#d09a6a';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(-8,9);ctx.quadraticCurveTo(-22,9,-19,-3+Math.sin(now*9)*4);ctx.stroke();
+ ctx.fillStyle='#6d7989';ctx.fillRect(-13,0,6,10);
+ ctx.fillStyle='#d8dde0';ctx.fillRect(-8,1,17,11);ctx.fillRect(-8+run,11,6,5);ctx.fillRect(3-run,11,6,5);
+ tri(-10,-10,-9,-20,-2,-15,'#d09a6a');tri(4,-15,11,-20,12,-10,'#d09a6a');
+ dot(1,-7,11,'#d09a6a');dot(4,-4,6,'#f0dcc4');
+ dot(0,-9,2,'#20242c');dot(8,-9,2,'#20242c');dot(5,-5,1.3,'#a9788a');
+ ctx.strokeStyle='#c5d0d4';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(1,-7,13,0,7);ctx.stroke();
+ ctx.fillStyle='#8fb5bd33';ctx.beginPath();ctx.arc(1,-7,13,0,7);ctx.fill();
+ ctx.fillStyle='#a9788a';ctx.fillRect(-7,3,15,3);ctx.lineWidth=1;
+ ctx.restore();
+ for(const q of parts){ctx.globalAlpha=q.t;ctx.fillStyle=q.color;ctx.fillRect(q.x,q.y,4,4);}ctx.globalAlpha=1;
+ ctx.restore();
+}
+function loop(ts){if(!last)last=ts;const dt=Math.min(40,ts-last);last=ts;if(!paused&&!matchMedia('(orientation:portrait) and (pointer:coarse)').matches){elapsed+=dt/1000;update(dt);}document.getElementById('grav').style.opacity=inZone()?1:.35;document.getElementById('grav').textContent=player.grav===1?'ГРАВ ↓':'ГРАВ ↑';draw();timeEl.textContent=(elapsed-levelStart).toFixed(2);levelEl.textContent=`${levelIndex+1} / ${levels.length}`;requestAnimationFrame(loop);}
+window.addEventListener('keydown',e=>{if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();keys[e.code]=true;if(e.code==='KeyR')reset();if(e.code==='Enter'&&completed)nextLevel();});
+window.addEventListener('keyup',e=>keys[e.code]=false);
+
+// Сенсорное управление для iPhone и других телефонов.
+document.querySelectorAll('.touchbtn[data-key]').forEach(btn => {
+  const code = btn.dataset.key;
+  const release = e => { e.preventDefault(); keys[code] = false; };
+  btn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    keys[code] = true;
+    try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  btn.addEventListener('pointerup', release);
+  btn.addEventListener('pointercancel', release);
+  btn.addEventListener('lostpointercapture', () => { keys[code] = false; });
+});
+const hookBtn = document.getElementById('hookBtn');
+function attachHook() {
+  let nearest = null, nearestDist = 260;
+  for (const a of current().anchors) {
+    const d = Math.hypot(a[0]-(player.x+player.w/2), a[1]-(player.y+player.h/2));
+    if (d < nearestDist) { nearestDist = d; nearest = a; }
+  }
+  if (nearest) rope = {x:nearest[0], y:nearest[1], len:Math.max(65,nearestDist)};
+}
+hookBtn.addEventListener('pointerdown', e => {
+  e.preventDefault(); attachHook();
+  try { hookBtn.setPointerCapture(e.pointerId); } catch (_) {}
+});
+function releaseHook(e) { e.preventDefault(); rope = null; }
+hookBtn.addEventListener('pointerup', releaseHook);
+hookBtn.addEventListener('pointercancel', releaseHook);
+hookBtn.addEventListener('lostpointercapture', () => { rope = null; });
+
+canvas.addEventListener('pointerdown',e=>{e.preventDefault();attachHook();try{canvas.setPointerCapture(e.pointerId);}catch(_){}});
+['pointerup','pointercancel'].forEach(n=>canvas.addEventListener(n,releaseHook));
+document.getElementById('restart').addEventListener('click',reset);
+document.getElementById('next').addEventListener('click',nextLevel);
+['contextmenu','gesturestart','dblclick'].forEach(n=>document.addEventListener(n,e=>e.preventDefault()));
+document.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
+window.addEventListener('blur',()=>{for(const k in keys)keys[k]=false;rope=null;});
+window.addEventListener('orientationchange',()=>setTimeout(resize,250));
+bestEl.textContent=best?best.toFixed(2)+'s':'—';
+$('menuBtn').addEventListener('click',menu);
+reset();requestAnimationFrame(loop);
+setTimeout(()=>{$('load').style.display='none';menu();},1700);
+})();
+</script>
+</body>
+</html>
